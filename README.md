@@ -1,0 +1,152 @@
+# 粉食记 · PinkDiet
+
+> 一个给女朋友私人使用的**减肥饮食手账** Android App。
+> 粉色甜美贴纸风，单机运行，不需要账号、不需要服务器；拍照识餐、热量估算、饮食行动指南、体重与进度记录。
+
+<p>
+  <img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-2.0.21-7F52FF?logo=kotlin&logoColor=white">
+  <img alt="Jetpack Compose" src="https://img.shields.io/badge/Jetpack%20Compose-BOM%202024.10.01-4285F4?logo=jetpackcompose&logoColor=white">
+  <img alt="minSdk" src="https://img.shields.io/badge/minSdk-26-3DDC84?logo=android&logoColor=white">
+  <img alt="targetSdk" src="https://img.shields.io/badge/targetSdk-35-3DDC84?logo=android&logoColor=white">
+  <img alt="License" src="https://img.shields.io/badge/License-MIT-E77D98">
+</p>
+
+---
+
+## 这是什么
+
+粉食记是一个**完全离线**的个人饮食记录工具。数据只存在手机本地的 Room 数据库里，不联网也能正常使用。
+
+只有一项功能需要网络：**AI 拍照识餐**。你可以自己填任意 OpenAI 兼容服务的 `Base URL` / `API Key` / 支持图片输入的模型名；不填也能用，手动搜索食物、输入克重一样算热量。
+
+## 功能
+
+| 页面 | 能力 |
+|---|---|
+| **今日手账** | 当天三餐汇总、热量/蛋白质/碳水/脂肪进度、一周记录条带、体重趋势折线、目标进度条 |
+| **记一餐** | 拍照 / 相册 → AI 识餐 → 逐项改重量（营养随比例重算）→ 保存；也可手动搜索 40 种内置食物或自定义食物 |
+| **行动指南** | 按 Mifflin-St Jeor 算 BMR → ×活动系数得 TDEE → 给出每日热量目标与三餐+加餐配比、蛋白质目标 |
+| **我的** | 身高/体重/年龄/目标体重/活动量、体重记录、AI 设置 |
+
+## 技术栈
+
+- **Kotlin 2.0.21** + **Jetpack Compose**（BOM 2024.10.01）+ Material 3
+- **Room 2.6.1**（KSP 编译期生成 DAO），本地库 `pink_diet.db`
+- **Navigation Compose** 单 Activity 四 Tab
+- **OkHttp 4.12** + **kotlinx.serialization 1.7.3** 调 OpenAI 兼容的 `/chat/completions` 多模态接口
+- **EncryptedSharedPreferences**（AES256_GCM）保存 API Key，失败时降级到普通 SharedPreferences
+- **Coil** 加载餐食图片；图片存 App 私有目录 `files/meal_images`，长边压到 1280、JPEG 85、按 EXIF 自动纠偏
+- AGP 8.7.3 / Gradle 8.9 / JDK 17 / compileSdk 35
+
+## 目录结构
+
+```
+.
+├── app/
+│   ├── build.gradle.kts
+│   ├── proguard-rules.pro
+│   └── src/
+│       ├── main/
+│       │   ├── AndroidManifest.xml
+│       │   ├── java/com/pinkshi/localdiet/
+│       │   │   ├── MainActivity.kt              # 单 Activity 入口
+│       │   │   ├── PinkDietApplication.kt       # 应用级容器 + 启动初始化
+│       │   │   ├── ai/                          # 识餐抽象、OpenAI 兼容实现、密钥存储
+│       │   │   ├── data/
+│       │   │   │   ├── local/                   # Room Database / DAO
+│       │   │   │   ├── model/                   # UserProfile / Food / MealRecord / WeightRecord
+│       │   │   │   ├── repository/              # DietRepository
+│       │   │   │   └── seed/                    # 40 种内置食物营养表
+│       │   │   ├── ui/
+│       │   │   │   ├── AppViewModel.kt          # 唯一 ViewModel，StateFlow 驱动
+│       │   │   │   ├── navigation/              # NavHost + 底部导航
+│       │   │   │   ├── screens/                 # 四个页面
+│       │   │   │   ├── components/              # 通用粉色贴纸组件
+│       │   │   │   └── theme/                   # 配色与字体
+│       │   │   └── util/                        # 营养计算、图片存储、日期工具
+│       │   └── res/
+│       └── test/                                # 营养计算与内置食物单测
+├── build.gradle.kts
+├── settings.gradle.kts
+├── gradle.properties
+├── gradle/wrapper/
+├── gradlew / gradlew.bat
+└── 一键构建.bat                                  # Windows 双击打包
+```
+
+## 构建
+
+### 方式一：命令行（推荐，跨平台）
+
+需要 **JDK 17** 和 **Android SDK 35**（`ANDROID_HOME` 指向 SDK 根目录，或写进 `local.properties` 的 `sdk.dir`）。
+
+```bash
+git clone <你的仓库地址> PinkDiet
+cd PinkDiet
+
+# Windows
+gradlew.bat :app:assembleRelease
+gradlew.bat :app:testDebugUnitTest
+
+# macOS / Linux
+chmod +x gradlew
+./gradlew :app:assembleRelease
+./gradlew :app:testDebugUnitTest
+```
+
+产物：`app/build/outputs/apk/release/app-release.apk`
+
+### 方式二：Windows 一键打包
+
+```
+双击 一键构建.bat
+```
+
+脚本会依次：写好 `local.properties` → 调 Gradle 打 release 包 → 把产物复制到根目录 `PinkDiet-v1.0.apk`。
+
+> ⚠️ 这个脚本默认使用 `tools/` 下项目自带的 JDK / Gradle / SDK（**未纳入版本库**）。如果你 clone 下来没有 `tools/`，请改用「方式一」，或自己补齐 `tools/` 目录。
+
+## 安装
+
+把 APK 传到手机（Android 8.0 及以上）用文件管理器打开安装，首次需允许「安装未知来源应用」。
+
+> release 包目前使用 **debug 签名**，可直接侧载，但不适合上架应用商店。要正式分发请自行生成 keystore 并配置 `signingConfigs`。
+
+## AI 识餐配置
+
+「我的 → AI 设置」填写三项：
+
+| 字段 | 说明 | 示例 |
+|---|---|---|
+| Base URL | 填到 `/v1`，不含 `/chat/completions` | `https://api.openai.com/v1` |
+| API Key | 你的密钥，用 EncryptedSharedPreferences 加密存储 | `sk-...` |
+| 模型名 | 必须支持图片输入 | `gpt-4o-mini` |
+
+**安全约束（代码里已强制）**：
+
+- 非 `localhost` / `127.0.0.1` / `10.0.2.2` 的地址必须是 `https://`，明文 HTTP 直接拒绝
+- Base URL 不允许带账号、查询参数、片段
+- 照片以 base64 内联上传到你配置的服务；**不经过任何第三方中转**
+
+## 营养算法
+
+`util/NutritionCalculator.kt`：
+
+```
+BMR  = 10×体重kg + 6.25×身高cm − 5×年龄 + (男 5 / 女 −161)   // Mifflin-St Jeor
+TDEE = BMR × 活动系数                                        // 1.2 / 1.375 / 1.55 / 1.725
+目标 = TDEE × 0.85，且不低于 max(BMR, 女性 1200 kcal)
+```
+
+只有「当前体重 > 目标体重」且「BMI ≥ 18.5」时才启用热量缺口，否则按维持热量给。热量估算值仅供参考，不替代医生或营养师建议。
+
+## 隐私
+
+- 无账号、无埋点、无第三方 SDK 上报
+- 数据库、图片、AI 密钥全部留在本机
+- `android:allowBackup="false"`，不参与系统云备份
+- 只申请 `INTERNET` 一个权限；拍照走系统相机 Intent + FileProvider，不申请相机/存储权限
+
+## License
+
+[MIT](LICENSE)
