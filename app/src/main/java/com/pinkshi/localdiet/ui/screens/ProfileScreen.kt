@@ -90,6 +90,19 @@ fun ProfileScreen(state: AppState, viewModel: AppViewModel) {
         model = aiSettings.model
     }
 
+    // 本页补录/删除体重会改变 profile.currentWeightKg。
+    // 当输入框还停在「上一次的档案体重」（说明用户没手动改）时，跟着刷新；
+    // 若用户正在手动输入别的值，就不覆盖。
+    var lastSyncedWeight by remember { mutableStateOf(profile.currentWeightKg) }
+    LaunchedEffect(profile.currentWeightKg) {
+        val newValue = profile.currentWeightKg
+        val fieldValue = currentWeight.toDoubleOrNull()
+        if (fieldValue != null && kotlin.math.abs(fieldValue - lastSyncedWeight) <= 0.001) {
+            currentWeight = newValue.toString()
+        }
+        lastSyncedWeight = newValue
+    }
+
     val profileValid = (age.toIntOrNull() ?: 0) in 10..100 &&
         (height.toDoubleOrNull() ?: 0.0) in 100.0..230.0 &&
         (currentWeight.toDoubleOrNull() ?: 0.0) in 25.0..300.0 &&
@@ -271,7 +284,7 @@ fun ProfileScreen(state: AppState, viewModel: AppViewModel) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text("粉食记 · 单机私人版", style = MaterialTheme.typography.titleMedium)
                 Text("除 AI 识别时上传至你配置的服务外，饮食、体重和图片仅保存在这台设备的内部存储中。卸载应用会删除数据。", color = Muted)
-                Text("版本 1.2 · 为好好吃饭而生", color = RoseDark)
+                Text("版本 1.3 · 为好好吃饭而生", color = RoseDark)
             }
         }
     }

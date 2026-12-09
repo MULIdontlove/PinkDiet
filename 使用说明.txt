@@ -19,7 +19,7 @@ Android 构建工具（Gradle / aapt2）对中文路径敏感，中文路径容�
 - 我的：个人资料、记录/补录体重、忌口、AI 设置
 
 【日常使用】
-1. 现成安装包：PinkDiet-v1.2.apk
+1. 现成安装包：PinkDiet-v1.3.apk
    把它传到荣耀 600 Pro 手机，用文件管理器打开安装。
    首次安装需允许“安装未知来源应用”（系统提示属正常现象）。
 2. 首次打开 App：
@@ -39,7 +39,7 @@ tools\jdk-17...\          JDK 17（项目自带，无需另外安装）
 tools\gradle\             Gradle 8.9（项目自带）
 tools\android-sdk\        Android SDK 35（项目自带）
 一键构建.bat              双击即可重新打包 APK
-PinkDiet-v1.2.apk         当前安装包
+PinkDiet-v1.3.apk         当前安装包
 使用说明.txt              本文件
 local.properties          构建时自动生成，不要手动修改
 

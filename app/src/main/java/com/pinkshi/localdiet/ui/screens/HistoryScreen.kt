@@ -275,7 +275,7 @@ fun HistoryScreen(
             }
         }
 
-        DailyCalorieChart(state, plan?.targetCalories ?: 1800.0)
+        DailyCalorieChart(state, plan?.targetCalories ?: 1800.0, selectedDay)
 
         Spacer(modifier = Modifier.height(8.dp))
     }
@@ -434,10 +434,11 @@ private fun MealGroupCard(
 }
 
 @Composable
-private fun DailyCalorieChart(state: AppState, target: Double) {
-    val days = remember(state.recentMeals) {
+private fun DailyCalorieChart(state: AppState, target: Double, anchorDay: Long) {
+    // 锚点用正在浏览的日期，翻到历史某天时图表跟着移动
+    val days = remember(state.recentMeals, anchorDay) {
         (0..13).map { offset ->
-            val time = DateUtils.daysAgo(13 - offset)
+            val time = DateUtils.addDays(anchorDay, offset - 13)
             time to state.caloriesOf(time)
         }
     }

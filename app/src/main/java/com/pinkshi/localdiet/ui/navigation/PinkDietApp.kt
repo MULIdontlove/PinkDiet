@@ -12,8 +12,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -45,15 +47,28 @@ fun PinkDietApp(viewModel: AppViewModel) {
     val navController = rememberNavController()
     val state by viewModel.state.collectAsState()
     val message by viewModel.message.collectAsState()
+    val undoEvent by viewModel.undoEvent.collectAsState()
     val selectedDay by viewModel.selectedDay.collectAsState()
     val today by viewModel.today.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route.orEmpty()
 
-    LaunchedEffect(message) {
-        message?.let {
-            snackbarHostState.showSnackbar(it)
+    LaunchedEffect(message, undoEvent) {
+        message?.let { msg ->
+            val result = if (undoEvent != null) {
+                snackbarHostState.showSnackbar(
+                    message = msg,
+                    actionLabel = "撤销",
+                    duration = SnackbarDuration.Long
+                )
+            } else {
+                snackbarHostState.showSnackbar(msg)
+            }
+            if (result == SnackbarResult.ActionPerformed && undoEvent != null) {
+                viewModel.undoDelete()
+            }
+            viewModel.consumeUndoEvent()
             viewModel.clearMessage()
         }
     }

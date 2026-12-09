@@ -20,8 +20,15 @@ interface WeightRecordDao {
     @Query("SELECT * FROM weight_records WHERE recordedAt BETWEEN :start AND :end ORDER BY recordedAt ASC")
     suspend fun weightsBetween(start: Long, end: Long): List<WeightRecord>
 
+    @Query("SELECT * FROM weight_records WHERE id = :id LIMIT 1")
+    suspend fun findById(id: Long): WeightRecord?
+
     @Insert
     suspend fun insert(record: WeightRecord): Long
+
+    /** 撤销删除时用 REPLACE 把原记录（含 id）原样插回。 */
+    @Insert(onConflict = androidx.room.OnConflictStrategy.REPLACE)
+    suspend fun restore(record: WeightRecord)
 
     @Query("DELETE FROM weight_records WHERE id = :id")
     suspend fun deleteById(id: Long)

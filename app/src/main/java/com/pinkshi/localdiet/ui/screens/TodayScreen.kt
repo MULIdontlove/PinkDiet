@@ -178,7 +178,7 @@ fun TodayScreen(
         }
 
         WeekStrip(state, today, onOpenHistory)
-        WeightTrendCard(state)
+        WeightTrendCard(state, today)
         StageProgressCard(state)
         Spacer(modifier = Modifier.height(8.dp))
     }
@@ -272,9 +272,10 @@ private val todayJson = kotlinx.serialization.json.Json { ignoreUnknownKeys = tr
 
 @Composable
 private fun WeekStrip(state: AppState, today: Long, onOpenHistory: () -> Unit) {
-    val days = remember(state.recentMeals) {
+    // 锚点用传入的 today 而非实时系统时间，跨零点后跟着首页一起翻页
+    val days = remember(state.recentMeals, today) {
         (0..6).map { offset ->
-            val time = DateUtils.daysAgo(6 - offset)
+            val time = DateUtils.addDays(today, offset - 6)
             DaySummary(
                 time = time,
                 label = SimpleDateFormat("E", Locale.CHINA).format(Date(time)),
@@ -316,10 +317,12 @@ private fun WeekStrip(state: AppState, today: Long, onOpenHistory: () -> Unit) {
 private data class WeightPoint(val label: String, val value: Double)
 
 @Composable
-private fun WeightTrendCard(state: AppState) {
-    val points = remember(state.weights) {
+private fun WeightTrendCard(state: AppState, today: Long) {
+    // 同样以 today 为锚点，避免跨零点后 7 日窗口与首页日期差一天
+    val windowStart = DateUtils.addDays(today, -6)
+    val points = remember(state.weights, today) {
         state.weights
-            .filter { it.recordedAt >= DateUtils.startOfDay(DateUtils.daysAgo(6)) }
+            .filter { it.recordedAt >= DateUtils.startOfDay(windowStart) }
             .groupBy { DateUtils.dayKey(it.recordedAt) }
             .toSortedMap()
             .map { (key, records) ->

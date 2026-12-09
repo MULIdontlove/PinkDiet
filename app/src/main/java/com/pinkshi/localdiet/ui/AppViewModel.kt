@@ -23,6 +23,7 @@ import com.pinkshi.localdiet.util.DateUtils
 import com.pinkshi.localdiet.util.DislikeFilter
 import com.pinkshi.localdiet.util.MealImageStore
 import com.pinkshi.localdiet.util.dayStartFlow
+import com.pinkshi.localdiet.util.resolveRecordedAt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,13 +36,10 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.io.File
 
-/** 历史页最多回溯的天数（含今天）。 */
-const val HISTORY_DAYS = 90
-
 data class AppState(
     val profile: UserProfile? = null,
     val todayMeals: List<MealRecord> = emptyList(),
-    /** 最近 HISTORY_DAYS 天的全部记录，按时间倒序。 */
+    /** 全部历史记录（不限天数），按时间倒序。历史页可翻到任意日期。 */
     val recentMeals: List<MealRecord> = emptyList(),
     val weights: List<WeightRecord> = emptyList()
 ) {
@@ -71,6 +69,12 @@ data class DraftItem(
     val fat: Double
 )
 
+/** 一次可撤销的删除。携带原对象，撤销时原样恢复（含 id 与图片路径）。 */
+sealed class UndoEvent {
+    data class Meal(val record: MealRecord, val label: String) : UndoEvent()
+    data class Weight(val record: WeightRecord, val label: String) : UndoEvent()
+}
+
 class AppViewModel(
     application: Application,
     private val repository: DietRepository,
@@ -82,9 +86,9 @@ class AppViewModel(
     val state: StateFlow<AppState> = combine(
         repository.observeProfile(),
         repository.observeTodayMeals(),
-        repository.observeMealsInLastDays(HISTORY_DAYS),
+        repository.observeAllMeals(),
         repository.observeWeights()
-    ) { profile, meals, recentMeals, weights -> AppState(profile, meals, recentMeals, weights) }
+    ) { profile, meals, allMeals, weights -> AppState(profile, meals, allMeals, weights) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AppState())
 
     private val _draftItems = MutableStateFlow<List<DraftItem>>(emptyList())
@@ -101,6 +105,10 @@ class AppViewModel(
 
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message.asStateFlow()
+
+    /** 可撤销的删除事件：Snackbar 显示「撤销」按钮。餐食和体重各一种。 */
+    private val _undoEvent = MutableStateFlow<UndoEvent?>(null)
+    val undoEvent: StateFlow<UndoEvent?> = _undoEvent.asStateFlow()
 
     private val _searchResults = MutableStateFlow<List<Food>>(emptyList())
     val searchResults: StateFlow<List<Food>> = _searchResults.asStateFlow()
@@ -129,8 +137,18 @@ class AppViewModel(
     private val _editingRecordId = MutableStateFlow<Long?>(null)
     val editingRecordId: StateFlow<Long?> = _editingRecordId.asStateFlow()
 
+    /** 正在编辑的记录原始时间。用户不动日期就沿用，避免编辑一次时间就漂移。 */
+    private var editingOriginalRecordedAt: Long? = null
+
+    /** 用户是否在编辑态主动改过日期。 */
+    private var editingDateChanged = false
+
     fun selectDay(dayTime: Long) {
-        _selectedDay.value = DateUtils.startOfDay(dayTime)
+        val newDay = DateUtils.startOfDay(dayTime)
+        if (_editingRecordId.value != null && newDay != _selectedDay.value) {
+            editingDateChanged = true
+        }
+        _selectedDay.value = newDay
     }
 
     fun setMealType(type: MealType) { _mealType.value = type }
@@ -202,6 +220,8 @@ class AppViewModel(
         _imagePath.value = null
         _editingRecordId.value = null
         _blockedFoods.value = emptyMap()
+        editingOriginalRecordedAt = null
+        editingDateChanged = false
     }
 
     /** 载入一条已有记录进入编辑态：食物清单、类型、照片、日期都还原。 */
@@ -209,6 +229,8 @@ class AppViewModel(
         _editingRecordId.value = record.id
         _mealType.value = record.mealType
         _imagePath.value = record.imagePath
+        editingOriginalRecordedAt = record.recordedAt
+        editingDateChanged = false
         _selectedDay.value = DateUtils.startOfDay(record.recordedAt)
         _blockedFoods.value = emptyMap()
         _draftItems.value = repository.parseItems(record).map {
@@ -227,12 +249,16 @@ class AppViewModel(
         }
         // 跟随系统时间：跨零点自动把「今天」推进到新的一天
         viewModelScope.launch {
+            var previousToday = _today.value
             dayStartFlow().collect { day ->
-                _today.value = day
-                // 用户正停在「今天」时，跟随一起翻页；停在历史日期则不动
-                if (_selectedDay.value < day && _selectedDay.value == _today.value) {
-                    _selectedDay.value = day
+                if (day != previousToday) {
+                    // 用户正停在「旧的那一天」时，跟随一起翻页；停在更早的历史日期则不动
+                    if (_selectedDay.value == previousToday) {
+                        _selectedDay.value = day
+                    }
+                    previousToday = day
                 }
+                _today.value = day
             }
         }
     }
@@ -240,6 +266,14 @@ class AppViewModel(
     /** 食物名是否命中忌口；命中时返回命中的关键词。 */
     fun blockedReason(foodName: String): String? =
         DislikeFilter.match(foodName, _dislikeKeywords.value)
+
+    /** 当前草稿里第一个命中忌口的食物 → 命中的关键词；没有则 null。 */
+    fun blockedInDraft(): Pair<String, String>? {
+        val keywords = _dislikeKeywords.value
+        return _draftItems.value.firstNotNullOfOrNull { item ->
+            DislikeFilter.match(item.name, keywords)?.let { hit -> item.name to hit }
+        }
+    }
 
     fun searchFoods(query: String) {
         searchJob?.cancel()
@@ -315,11 +349,24 @@ class AppViewModel(
             MealItem(it.foodId, it.name, it.grams, it.calories, it.protein, it.carbs, it.fat)
         }
         val day = _selectedDay.value
-        val recordedAt = if (DateUtils.isToday(day)) System.currentTimeMillis()
-        else DateUtils.withDateOf(day, System.currentTimeMillis())
+        val editingId = _editingRecordId.value
+
+        // 忌口拦截：草稿里若有命中忌口的食物，拒绝直接保存，要求用户处理
+        val keywords = _dislikeKeywords.value
+        val blocked = items.firstNotNullOfOrNull { DislikeFilter.match(it.name, keywords)?.let { hit -> it.name to hit } }
+        if (blocked != null && !allowSaveWithDislikedFood) {
+            _message.value = "「${blocked.first}」命中忌口（${blocked.second}），请删掉后再保存"
+            return false
+        }
+        allowSaveWithDislikedFood = false
+
+        // 时间落点（纯函数，见 RecordTimeResolver，有单元测试锁定）：
+        // - 编辑态且用户没改日期：沿用原始 recordedAt（保留时分秒）
+        // - 编辑态改了日期 / 新建：今天用现在，过去沿用当前时分
+        val original = if (editingId != null) editingOriginalRecordedAt else null
+        val recordedAt = resolveRecordedAt(original, editingDateChanged, day, System.currentTimeMillis())
 
         return try {
-            val editingId = _editingRecordId.value
             if (editingId != null) {
                 val existing = repository.findMeal(editingId)
                 if (existing == null) {
@@ -357,18 +404,31 @@ class AppViewModel(
         }
     }
 
+    /** 用户明确选择「仍要保存」时，允许这一次放过忌口拦截。 */
+    private var allowSaveWithDislikedFood = false
+    fun saveAnyway() {
+        if (_draftItems.value.isEmpty()) return
+        allowSaveWithDislikedFood = true
+        viewModelScope.launch { saveMeal() }
+    }
+
     fun deleteMeal(record: MealRecord) {
         viewModelScope.launch {
             runCatching { repository.deleteMeal(record) }
-                .onSuccess { _message.value = "已删除这条记录" }
+                .onSuccess {
+                    _message.value = "已删除「${record.mealType.label}」"
+                    _undoEvent.value = UndoEvent.Meal(record, "已删除「${record.mealType.label}」")
+                }
                 .onFailure { _message.value = "删除失败：${it.message}" }
         }
     }
 
     fun saveProfile(profile: UserProfile) {
         viewModelScope.launch {
-            repository.saveProfile(profile)
-            _message.value = "个人资料已保存"
+            val createdWeight = repository.saveProfile(profile, createWeightRecord = true)
+            _message.value = if (createdWeight != null) {
+                "个人资料已保存，并记下今天的体重 ${createdWeight.weightKg} kg"
+            } else "个人资料已保存"
         }
     }
 
@@ -388,10 +448,30 @@ class AppViewModel(
     fun deleteWeight(record: WeightRecord) {
         viewModelScope.launch {
             runCatching { repository.deleteWeight(record.id) }
-                .onSuccess { _message.value = "已删除这条体重记录" }
+                .onSuccess {
+                    _message.value = "已删除 ${record.weightKg} kg 的记录"
+                    _undoEvent.value = UndoEvent.Weight(record, "已删除 ${record.weightKg} kg 的记录")
+                }
                 .onFailure { _message.value = "删除失败：${it.message}" }
         }
     }
+
+    /** 撤销最近一次删除。 */
+    fun undoDelete() {
+        val event = _undoEvent.value ?: return
+        _undoEvent.value = null
+        viewModelScope.launch {
+            runCatching {
+                when (event) {
+                    is UndoEvent.Meal -> repository.restoreMeal(event.record)
+                    is UndoEvent.Weight -> repository.restoreWeight(event.record)
+                }
+            }.onSuccess { _message.value = "已恢复" }
+                .onFailure { _message.value = "恢复失败：${it.message}" }
+        }
+    }
+
+    fun consumeUndoEvent() { _undoEvent.value = null }
 
     fun addCustomFood(food: Food, grams: Double = 100.0) {
         viewModelScope.launch {

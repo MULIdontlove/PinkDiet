@@ -62,7 +62,10 @@ class DietRepository(private val db: PinkDietDatabase) {
 
     fun observeRecentMeals(): Flow<List<MealRecord>> = mealDao.observeRecentMeals()
 
-    /** 最近 days 天（含今天）的全部记录，窗口起点同样跟随系统时间。 */
+    /** 全部历史记录，不设天数上限。个人应用数据量小，历史页需要能翻到任意日期。 */
+    fun observeAllMeals(): Flow<List<MealRecord>> = mealDao.observeAllMeals()
+
+    /** 最近 days 天（含今天）的记录，窗口起点跟随系统时间。保留给统计卡片使用。 */
     @OptIn(ExperimentalCoroutinesApi::class)
     fun observeMealsInLastDays(days: Int): Flow<List<MealRecord>> =
         windowStartFlow(days).flatMapLatest { from ->
@@ -92,8 +95,6 @@ class DietRepository(private val db: PinkDietDatabase) {
 
     suspend fun weightsOfDay(dayTime: Long): List<WeightRecord> =
         weightDao.weightsBetween(DateUtils.startOfDay(dayTime), DateUtils.endOfDay(dayTime))
-
-    suspend fun saveProfile(profile: UserProfile) = profileDao.saveProfile(profile)
 
     suspend fun addCustomFood(food: Food): Long {
         val insertedId = foodDao.insert(food)
@@ -156,16 +157,19 @@ class DietRepository(private val db: PinkDietDatabase) {
         json.decodeFromString<List<MealItem>>(record.itemsJson)
     }.getOrDefault(emptyList())
 
-    /** 删除记录，同时删掉它引用的照片文件。 */
+    /**
+     * 删除记录。图片文件先不删，留给下次启动的孤儿清理兜底。
+     * 这样 Snackbar 撤销时能原样恢复（含照片）；不撤销的图片会在下次启动被清掉。
+     */
     suspend fun deleteMeal(record: MealRecord) {
         mealDao.delete(record)
-        record.imagePath?.let { deleteImageFile(it) }
     }
 
-    suspend fun deleteMealById(id: Long) {
-        val record = mealDao.findById(id)
-        mealDao.deleteById(id)
-        record?.imagePath?.let { deleteImageFile(it) }
+    suspend fun deleteMealById(id: Long) = mealDao.deleteById(id)
+
+    /** 撤销删除：把原记录（含 id 和图片路径）原样插回。 */
+    suspend fun restoreMeal(record: MealRecord) {
+        mealDao.restore(record)
     }
 
     /**
@@ -186,14 +190,58 @@ class DietRepository(private val db: PinkDietDatabase) {
     }
 
     suspend fun addWeight(weightKg: Double, recordedAt: Long = System.currentTimeMillis()) {
+        val existing = weightDao.weightsBetween(0, Long.MAX_VALUE)
         weightDao.insert(WeightRecord(weightKg = weightKg, recordedAt = recordedAt))
-        val profile = profileDao.getProfile() ?: return
-        // 只有补录的是最近一条体重时才同步到档案，避免补录旧数据把当前体重改回过去
-        val latest = weightDao.weightsBetween(0, Long.MAX_VALUE).maxByOrNull { it.recordedAt }
-        if (latest == null || recordedAt >= latest.recordedAt) {
-            profileDao.saveProfile(profile.copy(currentWeightKg = weightKg))
+        if (WeightSync.shouldSyncOnAdd(existing, recordedAt)) {
+            profileDao.getProfile()?.let { profile ->
+                if (kotlin.math.abs(profile.currentWeightKg - weightKg) > 0.001) {
+                    profileDao.saveProfile(profile.copy(currentWeightKg = weightKg))
+                }
+            }
         }
     }
 
-    suspend fun deleteWeight(id: Long) = weightDao.deleteById(id)
+    /**
+     * 保存个人资料。如果当前体重被改动，自动生成一条今天的体重记录，
+     * 让「我的」里的当前体重和体重趋势图保持同源。
+     *
+     * @return 若生成了体重记录返回它，否则返回 null
+     */
+    suspend fun saveProfile(profile: UserProfile, createWeightRecord: Boolean = false): WeightRecord? {
+        val old = profileDao.getProfile()
+        profileDao.saveProfile(profile)
+        if (!createWeightRecord) return null
+        val changed = old == null || kotlin.math.abs(old.currentWeightKg - profile.currentWeightKg) > 0.001
+        if (!changed) return null
+        // 避免与「今天」已有的记录重复：同一天且数值相同就不新增
+        val todayStart = DateUtils.startOfDay(System.currentTimeMillis())
+        val todayEnd = DateUtils.endOfDay(System.currentTimeMillis())
+        val existingToday = weightDao.weightsBetween(todayStart, todayEnd)
+        if (existingToday.any { kotlin.math.abs(it.weightKg - profile.currentWeightKg) <= 0.001 }) return null
+        val record = WeightRecord(weightKg = profile.currentWeightKg, recordedAt = System.currentTimeMillis())
+        weightDao.insert(record)
+        return record
+    }
+
+    /** 删除体重，并把档案当前体重回退到剩下记录里最新的一条。 */
+    suspend fun deleteWeight(id: Long) {
+        weightDao.deleteById(id)
+        syncProfileToLatestWeight()
+    }
+
+    suspend fun restoreWeight(record: WeightRecord) {
+        weightDao.restore(record)
+        syncProfileToLatestWeight()
+    }
+
+    /** 把 user_profile.currentWeightKg 同步成体重流里最新的一条；没有记录了就保持不变。 */
+    private suspend fun syncProfileToLatestWeight() {
+        val profile = profileDao.getProfile() ?: return
+        val remaining = weightDao.weightsBetween(0, Long.MAX_VALUE)
+        if (remaining.isEmpty()) return
+        val target = WeightSync.currentAfterDelete(remaining, profile.currentWeightKg)
+        if (kotlin.math.abs(profile.currentWeightKg - target) > 0.001) {
+            profileDao.saveProfile(profile.copy(currentWeightKg = target))
+        }
+    }
 }

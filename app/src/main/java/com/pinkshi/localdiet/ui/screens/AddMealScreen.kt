@@ -89,6 +89,7 @@ fun AddMealScreen(viewModel: AppViewModel, initialMealType: MealType, onSaved: (
     var foodToAdd by remember { mutableStateOf<Food?>(null) }
     var showCustomDialog by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
+    var pendingBlockedSave by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
         if (success) {
@@ -365,10 +366,15 @@ fun AddMealScreen(viewModel: AppViewModel, initialMealType: MealType, onSaved: (
                 Button(
                     enabled = items.isNotEmpty() && !saving,
                     onClick = {
-                        scope.launch {
-                            saving = true
-                            if (viewModel.saveMeal()) onSaved()
-                            saving = false
+                        val blocked = viewModel.blockedInDraft()
+                        if (blocked != null) {
+                            pendingBlockedSave = blocked
+                        } else {
+                            scope.launch {
+                                saving = true
+                                if (viewModel.saveMeal()) onSaved()
+                                saving = false
+                            }
                         }
                     }
                 ) {
@@ -403,6 +409,28 @@ fun AddMealScreen(viewModel: AppViewModel, initialMealType: MealType, onSaved: (
                 viewModel.addCustomFood(food, grams)
                 showCustomDialog = false
             }
+        )
+    }
+
+    pendingBlockedSave?.let { (foodName, keyword) ->
+        AlertDialog(
+            onDismissRequest = { pendingBlockedSave = null },
+            title = { Text("含有忌口食物") },
+            text = {
+                Text("「$foodName」命中你设置的忌口「$keyword」。仍然要保存这一餐吗？")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingBlockedSave = null
+                    scope.launch {
+                        saving = true
+                        viewModel.saveAnyway()
+                        saving = false
+                        onSaved()
+                    }
+                }) { Text("仍要保存", color = Color(0xFFB3413E)) }
+            },
+            dismissButton = { TextButton(onClick = { pendingBlockedSave = null }) { Text("回去修改") } }
         )
     }
 }

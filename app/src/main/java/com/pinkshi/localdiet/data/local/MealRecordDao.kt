@@ -33,8 +33,16 @@ interface MealRecordDao {
     @Query("SELECT imagePath FROM meal_records WHERE imagePath IS NOT NULL")
     suspend fun allImagePaths(): List<String>
 
+    /** 全量记录流：历史页需要不限天数地翻看任意日期。个人应用数据量小，全量读取无性能问题。 */
+    @Query("SELECT * FROM meal_records ORDER BY recordedAt DESC")
+    fun observeAllMeals(): Flow<List<MealRecord>>
+
     @Insert
     suspend fun insert(record: MealRecord): Long
+
+    /** 撤销删除时用 REPLACE 把原记录（含 id）原样插回。 */
+    @Insert(onConflict = androidx.room.OnConflictStrategy.REPLACE)
+    suspend fun restore(record: MealRecord)
 
     @Update
     suspend fun update(record: MealRecord)
