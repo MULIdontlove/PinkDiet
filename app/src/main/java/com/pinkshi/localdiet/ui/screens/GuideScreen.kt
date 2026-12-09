@@ -95,11 +95,19 @@ fun GuideScreen(state: AppState) {
         }
 
         StickerCard(tapeColor = RoseLight) {
-            Text("三餐小分配", style = MaterialTheme.typography.titleLarge)
+            Text("全天小分配", style = MaterialTheme.typography.titleLarge)
             MealRatio("早餐", "25%", plan.breakfastCalories, Rose)
             MealRatio("午餐", "35%", plan.lunchCalories, Yellow)
             MealRatio("晚餐", "30%", plan.dinnerCalories, Color(0xFFC7A6D8))
-            MealRatio("加餐", "10%", plan.snackCalories, Green)
+            MealRatio("零食", "6%", plan.snackOnlyCalories, Green)
+            MealRatio("饮料", "4%", plan.drinkCalories, Color(0xFF8FC9B4))
+            DashedLine()
+            Text(
+                "零食和饮料合计约 ${plan.snackCalories.toInt()} kcal。一杯全糖奶茶大约 450 kcal，" +
+                    "相当于今天剩余的零嘴额度——想喝就喝，把正餐的主食减一点，比硬撑着更可持续。",
+                style = MaterialTheme.typography.bodyLarge,
+                color = Ink
+            )
             Text(
                 "蛋白质目标约 ${plan.proteinTarget.toInt()} g。可以把蛋白质分到 3–4 餐，每餐先吃一掌大小的鱼、肉、蛋或豆制品。",
                 style = MaterialTheme.typography.bodyLarge
@@ -110,11 +118,12 @@ fun GuideScreen(state: AppState) {
             "每餐先吃蔬菜和蛋白质，再吃主食，饱腹感更稳定。" to "用餐顺序",
             "喝水 1500–2000 ml，慢慢喝，不等口渴才想起。" to "温柔补水",
             "每周记录 3–5 次体重，看 7 日平均，不被单日波动影响。" to "看趋势",
+            "零食和饮料也记下来，看见它才谈得上调整。" to "先记录再判断",
             "饭后散步 10–15 分钟，能走就算数，不追求一次练狠。" to "轻松活动",
             "睡眠尽量保持 7 小时以上，压力大时先照顾自己。" to "好好睡觉"
         )
         StickerCard(tapeColor = Yellow) {
-            Text("今天可以做的 5 件小事", style = MaterialTheme.typography.titleLarge)
+            Text("今天可以做的 ${tips.size} 件小事", style = MaterialTheme.typography.titleLarge)
             tips.forEachIndexed { index, (tip, title) ->
                 Row(
                     modifier = Modifier

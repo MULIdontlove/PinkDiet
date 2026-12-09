@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -36,7 +37,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.pinkshi.localdiet.data.model.MealType
@@ -57,24 +57,24 @@ import com.pinkshi.localdiet.ui.theme.YellowLight
 import com.pinkshi.localdiet.util.DateUtils
 import com.pinkshi.localdiet.util.NutritionCalculator
 import java.text.SimpleDateFormat
-import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
 @Composable
 fun TodayScreen(
     state: AppState,
-    onAddMeal: (MealType) -> Unit
+    onAddMeal: (MealType) -> Unit,
+    onOpenHistory: () -> Unit = {}
 ) {
     val profile = state.profile
     val plan = remember(profile) { profile?.let { NutritionCalculator.calculate(it) } }
-    val calories = state.todayMeals.sumOf { it.totalCalories }
-    val protein = state.todayMeals.sumOf { it.totalProtein }
-    val carbs = state.todayMeals.sumOf { it.totalCarbs }
-    val fat = state.todayMeals.sumOf { it.totalFat }
-    val dateText = remember {
-        SimpleDateFormat("M月d日 · EEEE", Locale.CHINA).format(Date())
-    }
+    val today = DateUtils.startOfDay(System.currentTimeMillis())
+    val todayMeals = remember(state.todayMeals) { state.todayMeals }
+    val calories = todayMeals.sumOf { it.totalCalories }
+    val protein = todayMeals.sumOf { it.totalProtein }
+    val carbs = todayMeals.sumOf { it.totalCarbs }
+    val fat = todayMeals.sumOf { it.totalFat }
+    val dateText = remember { DateUtils.fullDate(System.currentTimeMillis()) }
 
     Column(
         modifier = Modifier
@@ -116,50 +116,137 @@ fun TodayScreen(
             }
         }
 
-        Text("今天吃了什么", style = MaterialTheme.typography.titleLarge)
-        MealType.entries.forEach { type ->
-            val meals = state.todayMeals.filter { it.mealType == type }
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .clickable { onAddMeal(type) },
-                color = if (type == MealType.LUNCH) YellowLight.copy(alpha = 0.45f) else White,
-                shape = RoundedCornerShape(18.dp),
-                shadowElevation = 1.dp
-            ) {
-                Row(
-                    modifier = Modifier.padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("今天吃了什么", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+            TextButtonLike(onClick = onOpenHistory, text = "看回顾")
+        }
+
+        // 早 / 午 / 晚
+        listOf(MealType.BREAKFAST, MealType.LUNCH, MealType.DINNER).forEach { type ->
+            MealSlotRow(
+                type = type,
+                meals = todayMeals.filter { it.mealType == type },
+                highlight = type == MealType.LUNCH,
+                onAdd = { onAddMeal(type) }
+            )
+        }
+
+        // 零食 + 饮料 合并成一块，避免底部栏太挤
+        Text("零食和饮料", style = MaterialTheme.typography.titleMedium, color = Muted)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            listOf(MealType.SNACK, MealType.DRINK).forEach { type ->
+                val meals = todayMeals.filter { it.mealType == type }
+                val kcal = meals.sumOf { it.totalCalories }
+                Surface(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(18.dp))
+                        .clickable { onAddMeal(type) },
+                    color = when (type) {
+                        MealType.SNACK -> YellowLight.copy(alpha = 0.7f)
+                        else -> Color(0xFFDDF0E6)
+                    },
+                    shape = RoundedCornerShape(18.dp),
+                    shadowElevation = 1.dp
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(42.dp)
-                            .clip(CircleShape)
-                            .background(RoseLight.copy(alpha = 0.65f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(type.label.take(1), color = RoseDark, fontWeight = FontWeight.Bold)
-                    }
-                    Column(modifier = Modifier.padding(start = 12.dp).weight(1f)) {
-                        Text(type.label, style = MaterialTheme.typography.titleMedium)
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                type.label,
+                                style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Icon(Icons.Default.Add, contentDescription = "记${type.label}", tint = Rose, modifier = Modifier.size(18.dp))
+                        }
                         Text(
-                            if (meals.isEmpty()) "还没记录，点一下记一餐" else meals.joinToString(" · ") { "${it.totalCalories.toInt()} kcal" },
+                            if (meals.isEmpty()) "还没记录" else "${meals.size} 条 · ${kcal.toInt()} kcal",
                             style = MaterialTheme.typography.bodyMedium,
                             color = Muted
                         )
-                    }
-                    IconButton(onClick = { onAddMeal(type) }) {
-                        Icon(Icons.Default.Add, contentDescription = "记${type.label}", tint = Rose)
+                        if (meals.isNotEmpty()) {
+                            Text(
+                                meals.joinToString("、") { record -> itemNamesOf(record) },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Ink,
+                                maxLines = 2
+                            )
+                        }
                     }
                 }
             }
         }
 
-        WeekStrip(state)
+        WeekStrip(state, today, onOpenHistory)
         WeightTrendCard(state)
         StageProgressCard(state)
         Spacer(modifier = Modifier.height(8.dp))
+    }
+}
+
+@Composable
+private fun TextButtonLike(onClick: () -> Unit, text: String) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = RoseLight.copy(alpha = 0.5f),
+        modifier = Modifier.clickable { onClick() }
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(text, style = MaterialTheme.typography.labelLarge, color = RoseDark)
+            Icon(
+                Icons.Default.ChevronRight,
+                contentDescription = null,
+                tint = RoseDark,
+                modifier = Modifier.size(16.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun MealSlotRow(
+    type: MealType,
+    meals: List<com.pinkshi.localdiet.data.model.MealRecord>,
+    highlight: Boolean,
+    onAdd: () -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .clickable { onAdd() },
+        color = if (highlight) YellowLight.copy(alpha = 0.45f) else White,
+        shape = RoundedCornerShape(18.dp),
+        shadowElevation = 1.dp
+    ) {
+        Row(
+            modifier = Modifier.padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(CircleShape)
+                    .background(RoseLight.copy(alpha = 0.65f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(type.label.take(1), color = RoseDark, fontWeight = FontWeight.Bold)
+            }
+            Column(modifier = Modifier.padding(start = 12.dp).weight(1f)) {
+                Text(type.label, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    if (meals.isEmpty()) "还没记录，点一下记一餐"
+                    else meals.joinToString(" · ") { "${it.totalCalories.toInt()} kcal" },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Muted
+                )
+            }
+            IconButton(onClick = onAdd) {
+                Icon(Icons.Default.Add, contentDescription = "记${type.label}", tint = Rose)
+            }
+        }
     }
 }
 
@@ -174,24 +261,30 @@ private fun NutrientLine(label: String, value: String, color: Color) {
 
 private data class DaySummary(val time: Long, val label: String, val calories: Double)
 
+/** 单条记录里食物名的拼接，解析失败时退回热量文案。 */
+private fun itemNamesOf(record: com.pinkshi.localdiet.data.model.MealRecord): String = runCatching {
+    todayJson.decodeFromString<List<com.pinkshi.localdiet.data.model.MealItem>>(record.itemsJson)
+        .joinToString("、") { it.name }
+}.getOrNull().takeUnless { it.isNullOrBlank() } ?: "${record.totalCalories.toInt()} kcal"
+
+private val todayJson = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+
 @Composable
-private fun WeekStrip(state: AppState) {
+private fun WeekStrip(state: AppState, today: Long, onOpenHistory: () -> Unit) {
     val days = remember(state.recentMeals) {
         (0..6).map { offset ->
             val time = DateUtils.daysAgo(6 - offset)
-            val key = DateUtils.dayKey(time)
-            val calories = state.recentMeals.filter { DateUtils.dayKey(it.recordedAt) == key }.sumOf { it.totalCalories }
             DaySummary(
                 time = time,
                 label = SimpleDateFormat("E", Locale.CHINA).format(Date(time)),
-                calories = calories
+                calories = state.caloriesOf(time)
             )
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("这一周的小贴纸", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-            Text("坚持就是甜", color = Rose, style = MaterialTheme.typography.labelLarge)
+            TextButtonLike(onClick = onOpenHistory, text = "点日期看详情")
         }
         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             items(days) { day ->
@@ -199,7 +292,9 @@ private fun WeekStrip(state: AppState) {
                     shape = RoundedCornerShape(16.dp),
                     color = if (day.calories > 0) YellowLight else CreamDark,
                     shadowElevation = 2.dp,
-                    modifier = Modifier.width(78.dp)
+                    modifier = Modifier
+                        .width(78.dp)
+                        .clickable { onOpenHistory() }
                 ) {
                     Column(
                         modifier = Modifier.padding(12.dp),
@@ -234,7 +329,7 @@ private fun WeightTrendCard(state: AppState) {
         Row {
             Text("7日体重趋势", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
             Text(
-                points.lastOrNull()?.let { "${it.value} kg" } ?: "暂无记录",
+                points.lastOrNull()?.let { "%.1f kg".format(it.value) } ?: "暂无记录",
                 color = RoseDark,
                 fontWeight = FontWeight.Bold
             )
@@ -264,7 +359,10 @@ private fun WeightChart(points: List<WeightPoint>, modifier: Modifier) {
         coordinates.zipWithNext().forEach { (a, b) ->
             drawLine(Rose, a, b, strokeWidth = 5f, cap = StrokeCap.Round)
         }
-        coordinates.forEach { drawCircle(RoseLight, radius = 7f, center = it); drawCircle(Rose, radius = 4f, center = it) }
+        coordinates.forEach {
+            drawCircle(RoseLight, radius = 7f, center = it)
+            drawCircle(Rose, radius = 4f, center = it)
+        }
     }
 }
 

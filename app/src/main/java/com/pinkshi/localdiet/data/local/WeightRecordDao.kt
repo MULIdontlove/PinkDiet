@@ -14,6 +14,15 @@ interface WeightRecordDao {
     @Query("SELECT * FROM weight_records ORDER BY recordedAt DESC LIMIT 1")
     fun observeLatestWeight(): Flow<WeightRecord?>
 
+    @Query("SELECT * FROM weight_records WHERE recordedAt BETWEEN :start AND :end ORDER BY recordedAt ASC")
+    fun observeWeightsBetween(start: Long, end: Long): Flow<List<WeightRecord>>
+
+    @Query("SELECT * FROM weight_records WHERE recordedAt BETWEEN :start AND :end ORDER BY recordedAt ASC")
+    suspend fun weightsBetween(start: Long, end: Long): List<WeightRecord>
+
     @Insert
     suspend fun insert(record: WeightRecord): Long
+
+    @Query("DELETE FROM weight_records WHERE id = :id")
+    suspend fun deleteById(id: Long)
 }

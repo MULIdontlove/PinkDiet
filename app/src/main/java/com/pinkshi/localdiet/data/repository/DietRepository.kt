@@ -63,8 +63,34 @@ class DietRepository(private val db: PinkDietDatabase) {
     }
 
     fun observeRecentMeals(): Flow<List<MealRecord>> = mealDao.observeRecentMeals()
+
+    /** 最近 days 天（含今天）的全部记录，供历史页与统计使用。 */
+    fun observeMealsInLastDays(days: Int): Flow<List<MealRecord>> =
+        mealDao.observeMealsSince(DateUtils.startOfDay(DateUtils.daysAgo(days - 1)))
+
+    /** 某一天的全部记录，按时间正序。 */
+    fun observeMealsOfDay(dayTime: Long): Flow<List<MealRecord>> =
+        mealDao.observeMealsBetween(DateUtils.startOfDay(dayTime), DateUtils.endOfDay(dayTime))
+
+    suspend fun mealsOfDay(dayTime: Long): List<MealRecord> =
+        mealDao.mealsBetween(DateUtils.startOfDay(dayTime), DateUtils.endOfDay(dayTime))
+
+    suspend fun earliestRecordedAt(): Long? = mealDao.earliestRecordedAt()
+
     fun observeWeights(): Flow<List<WeightRecord>> = weightDao.observeWeights()
     fun observeLatestWeight(): Flow<WeightRecord?> = weightDao.observeLatestWeight()
+
+    fun observeWeightsInLastDays(days: Int): Flow<List<WeightRecord>> =
+        weightDao.observeWeightsBetween(
+            DateUtils.startOfDay(DateUtils.daysAgo(days - 1)),
+            DateUtils.endOfDay(System.currentTimeMillis())
+        )
+
+    fun observeWeightsOfDay(dayTime: Long): Flow<List<WeightRecord>> =
+        weightDao.observeWeightsBetween(DateUtils.startOfDay(dayTime), DateUtils.endOfDay(dayTime))
+
+    suspend fun weightsOfDay(dayTime: Long): List<WeightRecord> =
+        weightDao.weightsBetween(DateUtils.startOfDay(dayTime), DateUtils.endOfDay(dayTime))
 
     suspend fun saveProfile(profile: UserProfile) = profileDao.saveProfile(profile)
 
@@ -92,15 +118,48 @@ class DietRepository(private val db: PinkDietDatabase) {
         )
     )
 
+    /**
+     * 更新一条已有记录：换类型、换时间、换食物清单或换照片。
+     * 营养合计由食物清单重算，避免合计与明细不一致。
+     */
+    suspend fun updateMeal(
+        record: MealRecord,
+        mealType: MealType,
+        items: List<MealItem>,
+        imagePath: String?,
+        recordedAt: Long
+    ) = mealDao.update(
+        record.copy(
+            mealType = mealType,
+            totalCalories = items.sumOf { it.calories },
+            totalProtein = items.sumOf { it.protein },
+            totalCarbs = items.sumOf { it.carbs },
+            totalFat = items.sumOf { it.fat },
+            imagePath = imagePath,
+            recordedAt = recordedAt,
+            itemsJson = json.encodeToString(items)
+        )
+    )
+
+    suspend fun findMeal(id: Long): MealRecord? = mealDao.findById(id)
+
     fun parseItems(record: MealRecord): List<MealItem> = runCatching {
         json.decodeFromString<List<MealItem>>(record.itemsJson)
     }.getOrDefault(emptyList())
 
     suspend fun deleteMeal(record: MealRecord) = mealDao.delete(record)
 
-    suspend fun addWeight(weightKg: Double) {
-        weightDao.insert(WeightRecord(weightKg = weightKg, recordedAt = System.currentTimeMillis()))
+    suspend fun deleteMealById(id: Long) = mealDao.deleteById(id)
+
+    suspend fun addWeight(weightKg: Double, recordedAt: Long = System.currentTimeMillis()) {
+        weightDao.insert(WeightRecord(weightKg = weightKg, recordedAt = recordedAt))
         val profile = profileDao.getProfile() ?: return
-        profileDao.saveProfile(profile.copy(currentWeightKg = weightKg))
+        // 只有补录的是最近一条体重时才同步到档案，避免补录旧数据把当前体重改回过去
+        val latest = weightDao.weightsBetween(0, Long.MAX_VALUE).maxByOrNull { it.recordedAt }
+        if (latest == null || recordedAt >= latest.recordedAt) {
+            profileDao.saveProfile(profile.copy(currentWeightKg = weightKg))
+        }
     }
+
+    suspend fun deleteWeight(id: Long) = weightDao.deleteById(id)
 }

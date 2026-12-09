@@ -2,7 +2,6 @@ package com.pinkshi.localdiet.ui.screens
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -56,20 +55,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.core.content.FileProvider
 import coil.compose.AsyncImage
-import com.pinkshi.localdiet.ai.FoodRecognitionException
 import com.pinkshi.localdiet.data.model.Food
 import com.pinkshi.localdiet.data.model.MealType
 import com.pinkshi.localdiet.ui.AppViewModel
 import com.pinkshi.localdiet.ui.components.DashedLine
 import com.pinkshi.localdiet.ui.components.StickerCard
 import com.pinkshi.localdiet.ui.theme.CreamDark
-import com.pinkshi.localdiet.ui.theme.Ink
 import com.pinkshi.localdiet.ui.theme.Muted
 import com.pinkshi.localdiet.ui.theme.Rose
 import com.pinkshi.localdiet.ui.theme.RoseDark
 import com.pinkshi.localdiet.ui.theme.RoseLight
 import com.pinkshi.localdiet.ui.theme.White
-import com.pinkshi.localdiet.ui.theme.Yellow
+import com.pinkshi.localdiet.util.DateUtils
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -82,6 +79,8 @@ fun AddMealScreen(viewModel: AppViewModel, initialMealType: MealType, onSaved: (
     val items by viewModel.draftItems.collectAsState()
     val results by viewModel.searchResults.collectAsState()
     val recognizing by viewModel.recognizing.collectAsState()
+    val selectedDay by viewModel.selectedDay.collectAsState()
+    val editingId by viewModel.editingRecordId.collectAsState()
     var query by remember { mutableStateOf("") }
     var cameraPath by rememberSaveable { mutableStateOf<String?>(null) }
     var foodToAdd by remember { mutableStateOf<Food?>(null) }
@@ -105,7 +104,10 @@ fun AddMealScreen(viewModel: AppViewModel, initialMealType: MealType, onSaved: (
         }
     }
 
-    LaunchedEffect(initialMealType) { viewModel.setMealType(initialMealType) }
+    // 只在新建态（非编辑）时套用入口带来的类型，避免覆盖正在编辑的记录
+    LaunchedEffect(initialMealType, editingId) {
+        if (editingId == null) viewModel.setMealType(initialMealType)
+    }
 
     Column(
         modifier = Modifier
@@ -114,16 +116,30 @@ fun AddMealScreen(viewModel: AppViewModel, initialMealType: MealType, onSaved: (
             .padding(horizontal = 18.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Text("记一餐", style = MaterialTheme.typography.headlineLarge, color = RoseDark)
-        Text("拍下来，或搜一搜。每一餐都值得被记住。", style = MaterialTheme.typography.bodyMedium, color = Muted)
+        Text(
+            if (editingId != null) "编辑记录" else "记一餐",
+            style = MaterialTheme.typography.headlineLarge,
+            color = RoseDark
+        )
+        Text(
+            if (editingId != null) "改完点保存，会覆盖原来那条记录。"
+            else if (DateUtils.isToday(selectedDay)) "拍下来，或搜一搜。每一餐都值得被记住。"
+            else "正在补记 ${DateUtils.monthDay(selectedDay)}（${DateUtils.weekday(selectedDay)}）的记录。",
+            style = MaterialTheme.typography.bodyMedium,
+            color = Muted
+        )
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            MealType.entries.forEach { type ->
-                FilterChip(
-                    selected = mealType == type,
-                    onClick = { viewModel.setMealType(type) },
-                    label = { Text(type.label) }
-                )
+        // 记录类型：早/午/晚/零食/饮料
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("记到哪一类", style = MaterialTheme.typography.labelLarge, color = Muted)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MealType.entries.forEach { type ->
+                    FilterChip(
+                        selected = mealType == type,
+                        onClick = { viewModel.setMealType(type) },
+                        label = { Text(type.label) }
+                    )
+                }
             }
         }
 
@@ -204,7 +220,7 @@ fun AddMealScreen(viewModel: AppViewModel, initialMealType: MealType, onSaved: (
                 viewModel.searchFoods(it)
             },
             modifier = Modifier.fillMaxWidth(),
-            label = { Text("搜索食物，如：鸡胸肉") },
+            label = { Text("搜索食物，如：鸡胸肉、薯片、奶茶") },
             leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
             trailingIcon = {
                 TextButton(onClick = { showCustomDialog = true }) { Text("自定义") }
@@ -275,6 +291,9 @@ fun AddMealScreen(viewModel: AppViewModel, initialMealType: MealType, onSaved: (
                     Text("本餐合计", color = Muted, style = MaterialTheme.typography.bodyMedium)
                     Text("${totalCalories.toInt()} kcal", style = MaterialTheme.typography.titleLarge, color = RoseDark)
                 }
+                if (editingId != null) {
+                    TextButton(onClick = { viewModel.clearDraft() }) { Text("取消编辑") }
+                }
                 Button(
                     enabled = items.isNotEmpty() && !saving,
                     onClick = {
@@ -285,7 +304,13 @@ fun AddMealScreen(viewModel: AppViewModel, initialMealType: MealType, onSaved: (
                         }
                     }
                 ) {
-                    Text(if (saving) "保存中…" else "保存这餐")
+                    Text(
+                        when {
+                            saving -> "保存中…"
+                            editingId != null -> "保存修改"
+                            else -> "保存这餐"
+                        }
+                    )
                 }
             }
         }
@@ -394,7 +419,14 @@ private fun CustomFoodDialog(onDismiss: () -> Unit, onSave: (Food, Double) -> Un
                 enabled = valid,
                 onClick = {
                     onSave(
-                        Food(name = name.trim(), caloriesPer100g = calories.toDouble(), proteinPer100g = protein.toDouble(), carbsPer100g = carbs.toDouble(), fatPer100g = fat.toDouble(), isCustom = true),
+                        Food(
+                            name = name.trim(),
+                            caloriesPer100g = calories.toDouble(),
+                            proteinPer100g = protein.toDouble(),
+                            carbsPer100g = carbs.toDouble(),
+                            fatPer100g = fat.toDouble(),
+                            isCustom = true
+                        ),
                         grams.toDouble()
                     )
                 }

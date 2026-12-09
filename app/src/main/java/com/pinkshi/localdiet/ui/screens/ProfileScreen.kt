@@ -45,6 +45,7 @@ import com.pinkshi.localdiet.ui.theme.RoseDark
 import com.pinkshi.localdiet.ui.theme.RoseLight
 import com.pinkshi.localdiet.ui.theme.White
 import com.pinkshi.localdiet.ui.theme.Yellow
+import com.pinkshi.localdiet.util.DateUtils
 
 @Composable
 fun ProfileScreen(state: AppState, viewModel: AppViewModel) {
@@ -69,6 +70,8 @@ fun ProfileScreen(state: AppState, viewModel: AppViewModel) {
     var activity by remember { mutableStateOf(profile.activityLevel) }
     var dislikes by remember { mutableStateOf(profile.dislikes) }
     var newWeight by remember { mutableStateOf("") }
+    var backfillWeight by remember { mutableStateOf("") }
+    var backfillDate by remember { mutableStateOf(DateUtils.addDays(System.currentTimeMillis(), -1)) }
     var baseUrl by remember { mutableStateOf(aiSettings.baseUrl) }
     var apiKey by remember { mutableStateOf(aiSettings.apiKey) }
     var model by remember { mutableStateOf(aiSettings.model) }
@@ -157,7 +160,7 @@ fun ProfileScreen(state: AppState, viewModel: AppViewModel) {
         }
 
         StickerCard(tapeColor = RoseLight) {
-            Text("记录今天的体重", style = MaterialTheme.typography.titleLarge)
+            Text("记录体重", style = MaterialTheme.typography.titleLarge)
             Text("建议固定早晨、如厕后称重，看 7 日平均更有意义。", color = Muted)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
@@ -175,6 +178,45 @@ fun ProfileScreen(state: AppState, viewModel: AppViewModel) {
                         newWeight = ""
                     }
                 ) { Text("记一下") }
+            }
+            DashedLine()
+            Text("补录以前的体重", style = MaterialTheme.typography.titleMedium)
+            Text("想补记前几天漏掉的称重，选个日期再填数字就行。", color = Muted, style = MaterialTheme.typography.bodyMedium)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { backfillDate = DateUtils.addDays(backfillDate, -1) }) {
+                    Text("−1 天")
+                }
+                Surface(shape = MaterialTheme.shapes.small, color = White, modifier = Modifier.weight(1f)) {
+                    Text(
+                        "${DateUtils.monthDay(backfillDate)} ${DateUtils.weekday(backfillDate)}",
+                        modifier = Modifier.padding(vertical = 10.dp),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        color = RoseDark
+                    )
+                }
+                OutlinedButton(
+                    onClick = { backfillDate = DateUtils.addDays(backfillDate, 1) },
+                    enabled = DateUtils.startOfDay(backfillDate) < DateUtils.startOfDay(System.currentTimeMillis())
+                ) {
+                    Text("+1 天")
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = backfillWeight,
+                    onValueChange = { backfillWeight = it },
+                    modifier = Modifier.weight(1f),
+                    label = { Text("那天的体重（kg）") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                )
+                Button(
+                    enabled = (backfillWeight.toDoubleOrNull() ?: 0.0) > 0,
+                    onClick = {
+                        backfillWeight.toDoubleOrNull()?.let { viewModel.addWeight(it, backfillDate) }
+                        backfillWeight = ""
+                    }
+                ) { Text("补记") }
             }
             DashedLine()
             Text(
@@ -229,7 +271,7 @@ fun ProfileScreen(state: AppState, viewModel: AppViewModel) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text("粉食记 · 单机私人版", style = MaterialTheme.typography.titleMedium)
                 Text("除 AI 识别时上传至你配置的服务外，饮食、体重和图片仅保存在这台设备的内部存储中。卸载应用会删除数据。", color = Muted)
-                Text("版本 1.0 · 为好好吃饭而生", color = RoseDark)
+                Text("版本 1.1 · 为好好吃饭而生", color = RoseDark)
             }
         }
     }

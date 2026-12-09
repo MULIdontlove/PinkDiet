@@ -35,13 +35,13 @@ if errorlevel 1 goto build_fail
 
 if not exist "%APK_OUT%" goto no_apk
 echo [2/2] Copying APK ...
-copy /Y "%APK_OUT%" "%ROOT%\PinkDiet-v1.0.apk" >nul
+copy /Y "%APK_OUT%" "%ROOT%\PinkDiet-v1.1.apk" >nul
 if errorlevel 1 goto copy_fail
 
 echo.
 echo [OK] APK is ready:
-echo   %ROOT%\PinkDiet-v1.0.apk
-for %%F in ("%ROOT%\PinkDiet-v1.0.apk") do echo   Size: %%~zF bytes
+echo   %ROOT%\PinkDiet-v1.1.apk
+for %%F in ("%ROOT%\PinkDiet-v1.1.apk") do echo   Size: %%~zF bytes
 echo.
 goto done
 

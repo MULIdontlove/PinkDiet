@@ -16,9 +16,14 @@ data class MealRecord(
     val itemsJson: String
 )
 
+/**
+ * 记录类型。Room 按枚举名存库，新增值不影响已有数据。
+ * 顺序即界面展示顺序，也用于「三餐 + 零食 + 饮料」的默认排序。
+ */
 enum class MealType(val label: String) {
     BREAKFAST("早餐"),
     LUNCH("午餐"),
     DINNER("晚餐"),
-    SNACK("加餐")
+    SNACK("零食"),
+    DRINK("饮料")
 }

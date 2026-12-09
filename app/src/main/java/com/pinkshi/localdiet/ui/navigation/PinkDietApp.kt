@@ -3,6 +3,7 @@ package com.pinkshi.localdiet.ui.navigation
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoStories
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Restaurant
@@ -33,6 +34,7 @@ import com.pinkshi.localdiet.ui.AppState
 import com.pinkshi.localdiet.ui.AppViewModel
 import com.pinkshi.localdiet.ui.screens.AddMealScreen
 import com.pinkshi.localdiet.ui.screens.GuideScreen
+import com.pinkshi.localdiet.ui.screens.HistoryScreen
 import com.pinkshi.localdiet.ui.screens.ProfileScreen
 import com.pinkshi.localdiet.ui.screens.TodayScreen
 
@@ -43,6 +45,7 @@ fun PinkDietApp(viewModel: AppViewModel) {
     val navController = rememberNavController()
     val state by viewModel.state.collectAsState()
     val message by viewModel.message.collectAsState()
+    val selectedDay by viewModel.selectedDay.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route.orEmpty()
@@ -57,6 +60,7 @@ fun PinkDietApp(viewModel: AppViewModel) {
     val items = listOf(
         BottomItem("today", "今日手账", Icons.Default.AutoStories),
         BottomItem("add/LUNCH", "记一餐", Icons.Default.Restaurant),
+        BottomItem("history", "回顾", Icons.Default.DateRange),
         BottomItem("guide", "行动指南", Icons.Default.Explore),
         BottomItem("profile", "我的", Icons.Default.Person)
     )
@@ -74,6 +78,11 @@ fun PinkDietApp(viewModel: AppViewModel) {
                     NavigationBarItem(
                         selected = selected,
                         onClick = {
+                            if (item.route == "add/LUNCH") {
+                                // 从底部进入「记一餐」时总是新建，避免残留编辑态
+                                viewModel.clearDraft()
+                                viewModel.selectDay(System.currentTimeMillis())
+                            }
                             navController.navigate(item.route) {
                                 popUpTo(navController.graph.findStartDestination().id) { saveState = true }
                                 launchSingleTop = true
@@ -93,18 +102,23 @@ fun PinkDietApp(viewModel: AppViewModel) {
             modifier = Modifier.padding(padding)
         ) {
             composable("today") {
-                TodayScreen(state) { mealType ->
-                    navController.navigate("add/${mealType.name}") {
-                        launchSingleTop = true
-                    }
-                }
+                TodayScreen(
+                    state = state,
+                    onAddMeal = { mealType ->
+                        viewModel.clearDraft()
+                        viewModel.selectDay(System.currentTimeMillis())
+                        navController.navigate("add/${mealType.name}") { launchSingleTop = true }
+                    },
+                    onOpenHistory = { navController.navigate("history") { launchSingleTop = true } }
+                )
             }
             composable(
                 route = "add/{mealType}",
                 arguments = listOf(navArgument("mealType") { type = NavType.StringType })
             ) { entry ->
-                val type = runCatching { MealType.valueOf(entry.arguments?.getString("mealType").orEmpty()) }
-                    .getOrDefault(MealType.LUNCH)
+                val type = runCatching {
+                    MealType.valueOf(entry.arguments?.getString("mealType").orEmpty())
+                }.getOrDefault(MealType.LUNCH)
                 AddMealScreen(
                     viewModel = viewModel,
                     initialMealType = type,
@@ -113,6 +127,21 @@ fun PinkDietApp(viewModel: AppViewModel) {
                             popUpTo("today") { inclusive = true }
                             launchSingleTop = true
                         }
+                    }
+                )
+            }
+            composable("history") {
+                HistoryScreen(
+                    state = state,
+                    viewModel = viewModel,
+                    selectedDay = selectedDay,
+                    onEditMeal = { record ->
+                        viewModel.startEditing(record)
+                        navController.navigate("add/${record.mealType.name}") { launchSingleTop = true }
+                    },
+                    onAddMealForDay = { type ->
+                        viewModel.clearDraft()
+                        navController.navigate("add/${type.name}") { launchSingleTop = true }
                     }
                 )
             }

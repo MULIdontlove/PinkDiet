@@ -19,6 +19,7 @@ import com.pinkshi.localdiet.data.model.MealType
 import com.pinkshi.localdiet.data.model.UserProfile
 import com.pinkshi.localdiet.data.model.WeightRecord
 import com.pinkshi.localdiet.data.repository.DietRepository
+import com.pinkshi.localdiet.util.DateUtils
 import com.pinkshi.localdiet.util.MealImageStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -32,12 +33,31 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.io.File
 
+/** 历史页最多回溯的天数（含今天）。 */
+const val HISTORY_DAYS = 90
+
 data class AppState(
     val profile: UserProfile? = null,
     val todayMeals: List<MealRecord> = emptyList(),
+    /** 最近 HISTORY_DAYS 天的全部记录，按时间倒序。 */
     val recentMeals: List<MealRecord> = emptyList(),
     val weights: List<WeightRecord> = emptyList()
-)
+) {
+    fun mealsOf(dayTime: Long): List<MealRecord> =
+        recentMeals.filter { DateUtils.isSameDay(it.recordedAt, dayTime) }
+
+    fun caloriesOf(dayTime: Long): Double = mealsOf(dayTime).sumOf { it.totalCalories }
+
+    fun weightsOf(dayTime: Long): List<WeightRecord> =
+        weights.filter { DateUtils.isSameDay(it.recordedAt, dayTime) }
+
+    /** 有记录的所有日期，按时间倒序（去重）。 */
+    val recordedDays: List<Long>
+        get() = (recentMeals.map { DateUtils.startOfDay(it.recordedAt) } +
+                weights.map { DateUtils.startOfDay(it.recordedAt) })
+            .distinct()
+            .sortedDescending()
+}
 
 data class DraftItem(
     val foodId: Long?,
@@ -60,7 +80,7 @@ class AppViewModel(
     val state: StateFlow<AppState> = combine(
         repository.observeProfile(),
         repository.observeTodayMeals(),
-        repository.observeRecentMeals(),
+        repository.observeMealsInLastDays(HISTORY_DAYS),
         repository.observeWeights()
     ) { profile, meals, recentMeals, weights -> AppState(profile, meals, recentMeals, weights) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AppState())
@@ -86,6 +106,18 @@ class AppViewModel(
 
     private val _aiSettings = MutableStateFlow(settingsStore.load())
     val aiSettings: StateFlow<AiSettings> = _aiSettings.asStateFlow()
+
+    /** 正在浏览的日期（当天 00:00）。历史页与「记一餐」共用。 */
+    private val _selectedDay = MutableStateFlow(DateUtils.startOfDay(System.currentTimeMillis()))
+    val selectedDay: StateFlow<Long> = _selectedDay.asStateFlow()
+
+    /** 非空表示正在编辑一条已有记录，而不是新建。 */
+    private val _editingRecordId = MutableStateFlow<Long?>(null)
+    val editingRecordId: StateFlow<Long?> = _editingRecordId.asStateFlow()
+
+    fun selectDay(dayTime: Long) {
+        _selectedDay.value = DateUtils.startOfDay(dayTime)
+    }
 
     fun setMealType(type: MealType) { _mealType.value = type }
 
@@ -154,7 +186,21 @@ class AppViewModel(
     fun clearDraft() {
         _draftItems.value = emptyList()
         _imagePath.value = null
+        _editingRecordId.value = null
     }
+
+    /** 载入一条已有记录进入编辑态：食物清单、类型、照片、日期都还原。 */
+    fun startEditing(record: MealRecord) {
+        _editingRecordId.value = record.id
+        _mealType.value = record.mealType
+        _imagePath.value = record.imagePath
+        _selectedDay.value = DateUtils.startOfDay(record.recordedAt)
+        _draftItems.value = repository.parseItems(record).map {
+            DraftItem(it.foodId, it.name, it.grams, it.calories, it.protein, it.carbs, it.fat)
+        }
+    }
+
+    fun isEditing(): Boolean = _editingRecordId.value != null
 
     fun searchFoods(query: String) {
         searchJob?.cancel()
@@ -195,26 +241,66 @@ class AppViewModel(
         }
     }
 
+    /**
+     * 保存草稿。编辑态走更新，新建态走插入。
+     * 新建时时间落在「当前浏览日期」上：今天用此刻，过去某天沿用当前时分。
+     */
     suspend fun saveMeal(): Boolean {
         if (_draftItems.value.isEmpty()) {
             _message.value = "请先添加食物"
             return false
         }
+        val items = _draftItems.value.map {
+            MealItem(it.foodId, it.name, it.grams, it.calories, it.protein, it.carbs, it.fat)
+        }
+        val day = _selectedDay.value
+        val recordedAt = if (DateUtils.isToday(day)) System.currentTimeMillis()
+        else DateUtils.withDateOf(day, System.currentTimeMillis())
+
         return try {
-            repository.saveMeal(
-                mealType = _mealType.value,
-                items = _draftItems.value.map {
-                    MealItem(it.foodId, it.name, it.grams, it.calories, it.protein, it.carbs, it.fat)
-                },
-                imagePath = _imagePath.value
-            )
-            clearDraft()
-            true
+            val editingId = _editingRecordId.value
+            if (editingId != null) {
+                val existing = repository.findMeal(editingId)
+                if (existing == null) {
+                    _message.value = "这条记录已不存在"
+                    false
+                } else {
+                    repository.updateMeal(
+                        record = existing,
+                        mealType = _mealType.value,
+                        items = items,
+                        imagePath = _imagePath.value,
+                        recordedAt = recordedAt
+                    )
+                    clearDraft()
+                    _message.value = "已更新这条记录"
+                    true
+                }
+            } else {
+                repository.saveMeal(
+                    mealType = _mealType.value,
+                    items = items,
+                    imagePath = _imagePath.value,
+                    recordedAt = recordedAt
+                )
+                clearDraft()
+                _message.value = if (DateUtils.isToday(day)) "已记下这一餐"
+                else "已补记到 ${DateUtils.monthDay(day)}"
+                true
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             _message.value = "保存失败：${e.message}"
             false
+        }
+    }
+
+    fun deleteMeal(record: MealRecord) {
+        viewModelScope.launch {
+            runCatching { repository.deleteMeal(record) }
+                .onSuccess { _message.value = "已删除这条记录" }
+                .onFailure { _message.value = "删除失败：${it.message}" }
         }
     }
 
@@ -225,11 +311,24 @@ class AppViewModel(
         }
     }
 
-    fun addWeight(weight: Double) {
+    /** 记录体重。dayTime 非空表示补录到某一天。 */
+    fun addWeight(weight: Double, dayTime: Long? = null) {
         if (!weight.isFinite() || weight <= 0) return
         viewModelScope.launch {
-            repository.addWeight(weight)
-            _message.value = "体重已记录"
+            val at = dayTime?.let { DateUtils.withDateOf(it, System.currentTimeMillis()) }
+                ?: System.currentTimeMillis()
+            repository.addWeight(weight, at)
+            _message.value = if (dayTime != null && !DateUtils.isToday(dayTime)) {
+                "已补记 ${DateUtils.monthDay(dayTime)} 的体重"
+            } else "体重已记录"
+        }
+    }
+
+    fun deleteWeight(record: WeightRecord) {
+        viewModelScope.launch {
+            runCatching { repository.deleteWeight(record.id) }
+                .onSuccess { _message.value = "已删除这条体重记录" }
+                .onFailure { _message.value = "删除失败：${it.message}" }
         }
     }
 

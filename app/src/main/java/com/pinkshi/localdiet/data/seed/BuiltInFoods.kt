@@ -42,6 +42,44 @@ object BuiltInFoods {
         Food(name = "可乐", caloriesPer100g = 43.0, proteinPer100g = 0.0, carbsPer100g = 10.8, fatPer100g = 0.0),
         Food(name = "豆浆（无糖）", caloriesPer100g = 31.0, proteinPer100g = 3.0, carbsPer100g = 1.2, fatPer100g = 1.6),
         Food(name = "红薯粉条（干）", caloriesPer100g = 348.0, proteinPer100g = 0.5, carbsPer100g = 85.0, fatPer100g = 0.5),
-        Food(name = "海带", caloriesPer100g = 13.0, proteinPer100g = 1.2, carbsPer100g = 2.1, fatPer100g = 0.1)
+        Food(name = "海带", caloriesPer100g = 13.0, proteinPer100g = 1.2, carbsPer100g = 2.1, fatPer100g = 0.1),
+
+        // ===== 零食 =====
+        Food(name = "薯片", caloriesPer100g = 536.0, proteinPer100g = 6.6, carbsPer100g = 53.0, fatPer100g = 33.0),
+        Food(name = "苏打饼干", caloriesPer100g = 408.0, proteinPer100g = 8.4, carbsPer100g = 76.2, fatPer100g = 7.7),
+        Food(name = "曲奇饼干", caloriesPer100g = 435.0, proteinPer100g = 5.0, carbsPer100g = 63.0, fatPer100g = 18.0),
+        Food(name = "蛋糕（奶油）", caloriesPer100g = 347.0, proteinPer100g = 4.6, carbsPer100g = 44.0, fatPer100g = 16.0),
+        Food(name = "蛋挞", caloriesPer100g = 375.0, proteinPer100g = 5.7, carbsPer100g = 32.0, fatPer100g = 24.0),
+        Food(name = "泡芙", caloriesPer100g = 320.0, proteinPer100g = 6.0, carbsPer100g = 30.0, fatPer100g = 19.0),
+        Food(name = "冰淇淋", caloriesPer100g = 207.0, proteinPer100g = 3.5, carbsPer100g = 24.0, fatPer100g = 11.0),
+        Food(name = "牛奶巧克力", caloriesPer100g = 535.0, proteinPer100g = 7.6, carbsPer100g = 59.0, fatPer100g = 30.0),
+        Food(name = "爆米花（原味）", caloriesPer100g = 387.0, proteinPer100g = 12.9, carbsPer100g = 66.0, fatPer100g = 4.5),
+        Food(name = "瓜子（葵花籽）", caloriesPer100g = 606.0, proteinPer100g = 22.6, carbsPer100g = 17.3, fatPer100g = 52.8),
+        Food(name = "牛肉干", caloriesPer100g = 300.0, proteinPer100g = 45.0, carbsPer100g = 12.0, fatPer100g = 8.0),
+        Food(name = "辣条", caloriesPer100g = 460.0, proteinPer100g = 12.0, carbsPer100g = 48.0, fatPer100g = 24.0),
+        Food(name = "酸奶（含糖）", caloriesPer100g = 86.0, proteinPer100g = 2.8, carbsPer100g = 12.9, fatPer100g = 2.7),
+        Food(name = "布丁", caloriesPer100g = 145.0, proteinPer100g = 3.0, carbsPer100g = 22.0, fatPer100g = 5.0),
+        Food(name = "葡萄干", caloriesPer100g = 341.0, proteinPer100g = 2.5, carbsPer100g = 83.4, fatPer100g = 0.4),
+        Food(name = "核桃仁", caloriesPer100g = 646.0, proteinPer100g = 14.9, carbsPer100g = 19.1, fatPer100g = 58.8),
+        Food(name = "月饼", caloriesPer100g = 411.0, proteinPer100g = 6.0, carbsPer100g = 60.0, fatPer100g = 16.0),
+        Food(name = "沙琪玛", caloriesPer100g = 506.0, proteinPer100g = 8.3, carbsPer100g = 60.0, fatPer100g = 26.0),
+
+        // ===== 饮料 =====
+        Food(name = "白开水", caloriesPer100g = 0.0, proteinPer100g = 0.0, carbsPer100g = 0.0, fatPer100g = 0.0),
+        Food(name = "无糖茶", caloriesPer100g = 0.0, proteinPer100g = 0.0, carbsPer100g = 0.0, fatPer100g = 0.0),
+        Food(name = "黑咖啡（无糖）", caloriesPer100g = 2.0, proteinPer100g = 0.2, carbsPer100g = 0.3, fatPer100g = 0.0),
+        Food(name = "拿铁（全脂）", caloriesPer100g = 55.0, proteinPer100g = 3.0, carbsPer100g = 4.5, fatPer100g = 3.0),
+        Food(name = "珍珠奶茶（全糖）", caloriesPer100g = 90.0, proteinPer100g = 1.0, carbsPer100g = 17.0, fatPer100g = 2.0),
+        Food(name = "奶茶（三分糖）", caloriesPer100g = 55.0, proteinPer100g = 1.0, carbsPer100g = 10.0, fatPer100g = 1.2),
+        Food(name = "可乐（含糖）", caloriesPer100g = 43.0, proteinPer100g = 0.0, carbsPer100g = 10.8, fatPer100g = 0.0),
+        Food(name = "无糖可乐", caloriesPer100g = 0.0, proteinPer100g = 0.0, carbsPer100g = 0.0, fatPer100g = 0.0),
+        Food(name = "橙汁（鲜榨）", caloriesPer100g = 45.0, proteinPer100g = 0.7, carbsPer100g = 10.4, fatPer100g = 0.2),
+        Food(name = "运动饮料", caloriesPer100g = 26.0, proteinPer100g = 0.0, carbsPer100g = 6.5, fatPer100g = 0.0),
+        Food(name = "啤酒", caloriesPer100g = 43.0, proteinPer100g = 0.4, carbsPer100g = 3.6, fatPer100g = 0.0, alcoholPer100g = 2.9),
+        Food(name = "红酒", caloriesPer100g = 83.0, proteinPer100g = 0.1, carbsPer100g = 2.6, fatPer100g = 0.0, alcoholPer100g = 9.6),
+        Food(name = "气泡水（无糖）", caloriesPer100g = 0.0, proteinPer100g = 0.0, carbsPer100g = 0.0, fatPer100g = 0.0),
+        Food(name = "豆奶（含糖）", caloriesPer100g = 54.0, proteinPer100g = 2.4, carbsPer100g = 6.5, fatPer100g = 1.9),
+        Food(name = "椰汁", caloriesPer100g = 51.0, proteinPer100g = 0.6, carbsPer100g = 9.0, fatPer100g = 1.6),
+        Food(name = "柠檬水（加糖）", caloriesPer100g = 30.0, proteinPer100g = 0.1, carbsPer100g = 7.5, fatPer100g = 0.0)
     )
 }
