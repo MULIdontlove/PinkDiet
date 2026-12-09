@@ -29,6 +29,10 @@ interface MealRecordDao {
     @Query("SELECT MIN(recordedAt) FROM meal_records")
     suspend fun earliestRecordedAt(): Long?
 
+    /** 所有记录引用的图片路径，用于启动时清理孤儿文件。 */
+    @Query("SELECT imagePath FROM meal_records WHERE imagePath IS NOT NULL")
+    suspend fun allImagePaths(): List<String>
+
     @Insert
     suspend fun insert(record: MealRecord): Long
 

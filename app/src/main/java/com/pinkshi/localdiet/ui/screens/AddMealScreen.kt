@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -47,7 +48,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
@@ -232,22 +235,55 @@ fun AddMealScreen(viewModel: AppViewModel, initialMealType: MealType, onSaved: (
             Surface(shape = RoundedCornerShape(16.dp), color = White, shadowElevation = 1.dp) {
                 Column {
                     results.take(8).forEach { food ->
+                        val blockedBy = viewModel.blockedReason(food.name)
+                        val dimmed = blockedBy != null
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { foodToAdd = food }
-                                .padding(14.dp),
+                                .clickable(enabled = !dimmed) {
+                                    if (dimmed) {
+                                        viewModel.showMessage("${food.name} 命中你的忌口（$blockedBy）")
+                                    } else {
+                                        foodToAdd = food
+                                    }
+                                }
+                                .padding(14.dp)
+                                .alpha(if (dimmed) 0.45f else 1f),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(food.name, style = MaterialTheme.typography.titleMedium)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        food.name,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = if (dimmed) Muted else MaterialTheme.colorScheme.onSurface
+                                    )
+                                    if (dimmed) {
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = CreamDark,
+                                            modifier = Modifier.padding(start = 6.dp)
+                                        ) {
+                                            Text(
+                                                "忌口·$blockedBy",
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = Muted
+                                            )
+                                        }
+                                    }
+                                }
                                 Text(
                                     "${food.caloriesPer100g.toInt()} kcal / 100g · 蛋白 ${food.proteinPer100g.toInt()}g",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = Muted
                                 )
                             }
-                            Icon(Icons.Default.Add, contentDescription = "添加${food.name}", tint = Rose)
+                            Icon(
+                                Icons.Default.Add,
+                                contentDescription = if (dimmed) "${food.name}（忌口）" else "添加${food.name}",
+                                tint = if (dimmed) CreamDark else Rose
+                            )
                         }
                         DashedLine()
                     }
@@ -258,26 +294,58 @@ fun AddMealScreen(viewModel: AppViewModel, initialMealType: MealType, onSaved: (
         if (items.isNotEmpty()) {
             Text("这餐的食物", style = MaterialTheme.typography.titleLarge)
             items.forEachIndexed { index, item ->
-                Surface(shape = RoundedCornerShape(16.dp), color = White, shadowElevation = 1.dp) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(item.name, style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                "${item.calories.toInt()} kcal · 蛋白 ${item.protein.toInt()}g · 碳水 ${item.carbs.toInt()}g · 脂肪 ${item.fat.toInt()}g",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = Muted
+                val blockedBy = viewModel.blockedReason(item.name)
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = if (blockedBy != null) Color(0xFFFFF0F0) else White,
+                    shadowElevation = 1.dp
+                ) {
+                    Column {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(item.name, style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    "${item.calories.toInt()} kcal · 蛋白 ${item.protein.toInt()}g · 碳水 ${item.carbs.toInt()}g · 脂肪 ${item.fat.toInt()}g",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = Muted
+                                )
+                            }
+                            WeightField(
+                                grams = item.grams,
+                                onChange = { viewModel.updateDraftGrams(index, it) },
+                                modifier = Modifier.width(88.dp)
                             )
+                            IconButton(onClick = { viewModel.removeDraft(index) }) {
+                                Icon(Icons.Default.Delete, contentDescription = "删除${item.name}", tint = Muted)
+                            }
                         }
-                        WeightField(
-                            grams = item.grams,
-                            onChange = { viewModel.updateDraftGrams(index, it) },
-                            modifier = Modifier.width(88.dp)
-                        )
-                        IconButton(onClick = { viewModel.removeDraft(index) }) {
-                            Icon(Icons.Default.Delete, contentDescription = "删除${item.name}", tint = Muted)
+                        if (blockedBy != null) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(Color(0xFFFFE0E0))
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    Icons.Default.Warning,
+                                    contentDescription = null,
+                                    tint = Color(0xFFB3413E),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    "命中忌口「$blockedBy」，不建议食用",
+                                    modifier = Modifier.padding(start = 6.dp).weight(1f),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = Color(0xFFB3413E)
+                                )
+                                TextButton(onClick = { viewModel.removeDraft(index) }) {
+                                    Text("删掉", color = Color(0xFFB3413E))
+                                }
+                            }
                         }
                     }
                 }

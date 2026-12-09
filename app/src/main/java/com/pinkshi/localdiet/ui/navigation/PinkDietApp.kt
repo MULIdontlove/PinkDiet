@@ -46,6 +46,7 @@ fun PinkDietApp(viewModel: AppViewModel) {
     val state by viewModel.state.collectAsState()
     val message by viewModel.message.collectAsState()
     val selectedDay by viewModel.selectedDay.collectAsState()
+    val today by viewModel.today.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route.orEmpty()
@@ -81,7 +82,7 @@ fun PinkDietApp(viewModel: AppViewModel) {
                             if (item.route == "add/LUNCH") {
                                 // 从底部进入「记一餐」时总是新建，避免残留编辑态
                                 viewModel.clearDraft()
-                                viewModel.selectDay(System.currentTimeMillis())
+                                viewModel.selectDay(today)
                             }
                             navController.navigate(item.route) {
                                 popUpTo(navController.graph.findStartDestination().id) { saveState = true }
@@ -104,9 +105,10 @@ fun PinkDietApp(viewModel: AppViewModel) {
             composable("today") {
                 TodayScreen(
                     state = state,
+                    today = today,
                     onAddMeal = { mealType ->
                         viewModel.clearDraft()
-                        viewModel.selectDay(System.currentTimeMillis())
+                        viewModel.selectDay(today)
                         navController.navigate("add/${mealType.name}") { launchSingleTop = true }
                     },
                     onOpenHistory = { navController.navigate("history") { launchSingleTop = true } }

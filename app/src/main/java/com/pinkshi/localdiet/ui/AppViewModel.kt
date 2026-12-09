@@ -20,7 +20,9 @@ import com.pinkshi.localdiet.data.model.UserProfile
 import com.pinkshi.localdiet.data.model.WeightRecord
 import com.pinkshi.localdiet.data.repository.DietRepository
 import com.pinkshi.localdiet.util.DateUtils
+import com.pinkshi.localdiet.util.DislikeFilter
 import com.pinkshi.localdiet.util.MealImageStore
+import com.pinkshi.localdiet.util.dayStartFlow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -104,12 +106,24 @@ class AppViewModel(
     val searchResults: StateFlow<List<Food>> = _searchResults.asStateFlow()
     private var searchJob: Job? = null
 
+    /** 忌口关键词（由 profile.dislikes 解析而来），用于搜索排序和识别提示。 */
+    private val _dislikeKeywords = MutableStateFlow<List<String>>(emptyList())
+    val dislikeKeywords: StateFlow<List<String>> = _dislikeKeywords.asStateFlow()
+
+    /** 最近一次 AI 识别里命中忌口的食物名 → 命中的关键词。 */
+    private val _blockedFoods = MutableStateFlow<Map<String, String>>(emptyMap())
+    val blockedFoods: StateFlow<Map<String, String>> = _blockedFoods.asStateFlow()
+
     private val _aiSettings = MutableStateFlow(settingsStore.load())
     val aiSettings: StateFlow<AiSettings> = _aiSettings.asStateFlow()
 
     /** 正在浏览的日期（当天 00:00）。历史页与「记一餐」共用。 */
     private val _selectedDay = MutableStateFlow(DateUtils.startOfDay(System.currentTimeMillis()))
     val selectedDay: StateFlow<Long> = _selectedDay.asStateFlow()
+
+    /** 跟随系统时间的「今天」。跨零点后自动更新，让首页日期与数据同步翻页。 */
+    private val _today = MutableStateFlow(DateUtils.startOfDay(System.currentTimeMillis()))
+    val today: StateFlow<Long> = _today.asStateFlow()
 
     /** 非空表示正在编辑一条已有记录，而不是新建。 */
     private val _editingRecordId = MutableStateFlow<Long?>(null)
@@ -187,6 +201,7 @@ class AppViewModel(
         _draftItems.value = emptyList()
         _imagePath.value = null
         _editingRecordId.value = null
+        _blockedFoods.value = emptyMap()
     }
 
     /** 载入一条已有记录进入编辑态：食物清单、类型、照片、日期都还原。 */
@@ -195,6 +210,7 @@ class AppViewModel(
         _mealType.value = record.mealType
         _imagePath.value = record.imagePath
         _selectedDay.value = DateUtils.startOfDay(record.recordedAt)
+        _blockedFoods.value = emptyMap()
         _draftItems.value = repository.parseItems(record).map {
             DraftItem(it.foodId, it.name, it.grams, it.calories, it.protein, it.carbs, it.fat)
         }
@@ -202,11 +218,42 @@ class AppViewModel(
 
     fun isEditing(): Boolean = _editingRecordId.value != null
 
+    init {
+        // 档案里的忌口一变，就重新解析关键词
+        viewModelScope.launch {
+            repository.observeProfile().collect { profile ->
+                _dislikeKeywords.value = DislikeFilter.parse(profile?.dislikes.orEmpty())
+            }
+        }
+        // 跟随系统时间：跨零点自动把「今天」推进到新的一天
+        viewModelScope.launch {
+            dayStartFlow().collect { day ->
+                _today.value = day
+                // 用户正停在「今天」时，跟随一起翻页；停在历史日期则不动
+                if (_selectedDay.value < day && _selectedDay.value == _today.value) {
+                    _selectedDay.value = day
+                }
+            }
+        }
+    }
+
+    /** 食物名是否命中忌口；命中时返回命中的关键词。 */
+    fun blockedReason(foodName: String): String? =
+        DislikeFilter.match(foodName, _dislikeKeywords.value)
+
     fun searchFoods(query: String) {
         searchJob?.cancel()
         searchJob = viewModelScope.launch {
-            _searchResults.value = if (query.isBlank()) emptyList()
-            else repository.searchFoods(query.trim()).first()
+            if (query.isBlank()) {
+                _searchResults.value = emptyList()
+                return@launch
+            }
+            val keywords = _dislikeKeywords.value
+            val raw = repository.searchFoods(query.trim()).first()
+            // 命中忌口的排到后面，其余保持原有顺序（自定义优先、名称升序）
+            _searchResults.value = raw.sortedBy { food ->
+                if (DislikeFilter.match(food.name, keywords) != null) 1 else 0
+            }
         }
     }
 
@@ -218,9 +265,10 @@ class AppViewModel(
         }
         viewModelScope.launch {
             _recognizing.value = true
+            _blockedFoods.value = emptyMap()
             try {
                 val result = recognizer.recognize(File(path), _aiSettings.value)
-                addRecognizedItems(result.map {
+                val recognized = result.map {
                     MealItem(
                         name = it.name,
                         grams = it.grams,
@@ -229,8 +277,21 @@ class AppViewModel(
                         carbs = it.carbs,
                         fat = it.fat
                     )
-                })
-                _message.value = "识别完成，可修改重量后保存"
+                }
+                addRecognizedItems(recognized)
+
+                // 识别结果里命中忌口的，单独提示；食物仍加进草稿，让用户自己决定删不删
+                val keywords = _dislikeKeywords.value
+                val blocked = recognized.mapNotNull { item ->
+                    DislikeFilter.match(item.name, keywords)?.let { hit -> item.name to hit }
+                }.toMap()
+                _blockedFoods.value = blocked
+
+                _message.value = if (blocked.isEmpty()) {
+                    "识别完成，可修改重量后保存"
+                } else {
+                    "注意：${blocked.keys.joinToString("、")} 命中你的忌口（${blocked.values.distinct().joinToString("、")}），建议删掉再保存"
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

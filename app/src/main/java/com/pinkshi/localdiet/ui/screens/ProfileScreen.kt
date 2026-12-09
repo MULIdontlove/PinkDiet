@@ -271,7 +271,7 @@ fun ProfileScreen(state: AppState, viewModel: AppViewModel) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text("粉食记 · 单机私人版", style = MaterialTheme.typography.titleMedium)
                 Text("除 AI 识别时上传至你配置的服务外，饮食、体重和图片仅保存在这台设备的内部存储中。卸载应用会删除数据。", color = Muted)
-                Text("版本 1.1 · 为好好吃饭而生", color = RoseDark)
+                Text("版本 1.2 · 为好好吃饭而生", color = RoseDark)
             }
         }
     }

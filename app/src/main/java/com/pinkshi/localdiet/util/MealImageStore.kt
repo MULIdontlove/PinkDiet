@@ -76,5 +76,8 @@ class MealImageStore(private val context: Context) {
         if (!exists()) mkdirs()
     }
 
+    /** 供启动清理使用：返回 meal_images 目录。 */
+    fun imageDirectory(): File = imageDir()
+
     private companion object { const val MAX_SIDE = 1280 }
 }

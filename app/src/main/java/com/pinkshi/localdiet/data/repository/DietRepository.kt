@@ -11,15 +11,18 @@ import com.pinkshi.localdiet.data.model.UserProfile
 import com.pinkshi.localdiet.data.model.WeightRecord
 import com.pinkshi.localdiet.data.seed.BuiltInFoods
 import com.pinkshi.localdiet.util.DateUtils
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
+import com.pinkshi.localdiet.util.dayStartFlow
+import com.pinkshi.localdiet.util.windowStartFlow
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.isActive
+import kotlinx.coroutines.flow.map
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.io.File
 
 class DietRepository(private val db: PinkDietDatabase) {
     private val profileDao = db.userProfileDao()
@@ -49,24 +52,22 @@ class DietRepository(private val db: PinkDietDatabase) {
     fun observeFoods(): Flow<List<Food>> = foodDao.observeFoods()
     fun searchFoods(query: String): Flow<List<Food>> = foodDao.searchFoods(query)
 
-    fun observeTodayMeals(): Flow<List<MealRecord>> = flow {
-        while (currentCoroutineContext().isActive) {
-            val now = System.currentTimeMillis()
-            emitAll(
-                mealDao.observeMealsBetween(
-                    DateUtils.startOfDay(now),
-                    DateUtils.endOfDay(now)
-                )
-            )
-            delay(60_000)
-        }
+    /**
+     * 今日记录。日期边界跟随系统时间，跨零点后自动翻到新的一天。
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun observeTodayMeals(): Flow<List<MealRecord>> = dayStartFlow().flatMapLatest { today ->
+        mealDao.observeMealsBetween(today, DateUtils.endOfDay(today))
     }
 
     fun observeRecentMeals(): Flow<List<MealRecord>> = mealDao.observeRecentMeals()
 
-    /** 最近 days 天（含今天）的全部记录，供历史页与统计使用。 */
+    /** 最近 days 天（含今天）的全部记录，窗口起点同样跟随系统时间。 */
+    @OptIn(ExperimentalCoroutinesApi::class)
     fun observeMealsInLastDays(days: Int): Flow<List<MealRecord>> =
-        mealDao.observeMealsSince(DateUtils.startOfDay(DateUtils.daysAgo(days - 1)))
+        windowStartFlow(days).flatMapLatest { from ->
+            mealDao.observeMealsSince(from)
+        }
 
     /** 某一天的全部记录，按时间正序。 */
     fun observeMealsOfDay(dayTime: Long): Flow<List<MealRecord>> =
@@ -80,11 +81,11 @@ class DietRepository(private val db: PinkDietDatabase) {
     fun observeWeights(): Flow<List<WeightRecord>> = weightDao.observeWeights()
     fun observeLatestWeight(): Flow<WeightRecord?> = weightDao.observeLatestWeight()
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     fun observeWeightsInLastDays(days: Int): Flow<List<WeightRecord>> =
-        weightDao.observeWeightsBetween(
-            DateUtils.startOfDay(DateUtils.daysAgo(days - 1)),
-            DateUtils.endOfDay(System.currentTimeMillis())
-        )
+        windowStartFlow(days).flatMapLatest { from ->
+            weightDao.observeWeightsBetween(from, DateUtils.endOfDay(System.currentTimeMillis()))
+        }
 
     fun observeWeightsOfDay(dayTime: Long): Flow<List<WeightRecord>> =
         weightDao.observeWeightsBetween(DateUtils.startOfDay(dayTime), DateUtils.endOfDay(dayTime))
@@ -121,6 +122,7 @@ class DietRepository(private val db: PinkDietDatabase) {
     /**
      * 更新一条已有记录：换类型、换时间、换食物清单或换照片。
      * 营养合计由食物清单重算，避免合计与明细不一致。
+     * 如果换了照片，旧照片会被删掉，不留孤儿文件。
      */
     suspend fun updateMeal(
         record: MealRecord,
@@ -128,18 +130,25 @@ class DietRepository(private val db: PinkDietDatabase) {
         items: List<MealItem>,
         imagePath: String?,
         recordedAt: Long
-    ) = mealDao.update(
-        record.copy(
-            mealType = mealType,
-            totalCalories = items.sumOf { it.calories },
-            totalProtein = items.sumOf { it.protein },
-            totalCarbs = items.sumOf { it.carbs },
-            totalFat = items.sumOf { it.fat },
-            imagePath = imagePath,
-            recordedAt = recordedAt,
-            itemsJson = json.encodeToString(items)
+    ) {
+        val previousImage = record.imagePath
+        mealDao.update(
+            record.copy(
+                mealType = mealType,
+                totalCalories = items.sumOf { it.calories },
+                totalProtein = items.sumOf { it.protein },
+                totalCarbs = items.sumOf { it.carbs },
+                totalFat = items.sumOf { it.fat },
+                imagePath = imagePath,
+                recordedAt = recordedAt,
+                itemsJson = json.encodeToString(items)
+            )
         )
-    )
+        // 换了图或清空了图，旧文件就没用了
+        if (previousImage != null && previousImage != imagePath) {
+            deleteImageFile(previousImage)
+        }
+    }
 
     suspend fun findMeal(id: Long): MealRecord? = mealDao.findById(id)
 
@@ -147,9 +156,34 @@ class DietRepository(private val db: PinkDietDatabase) {
         json.decodeFromString<List<MealItem>>(record.itemsJson)
     }.getOrDefault(emptyList())
 
-    suspend fun deleteMeal(record: MealRecord) = mealDao.delete(record)
+    /** 删除记录，同时删掉它引用的照片文件。 */
+    suspend fun deleteMeal(record: MealRecord) {
+        mealDao.delete(record)
+        record.imagePath?.let { deleteImageFile(it) }
+    }
 
-    suspend fun deleteMealById(id: Long) = mealDao.deleteById(id)
+    suspend fun deleteMealById(id: Long) {
+        val record = mealDao.findById(id)
+        mealDao.deleteById(id)
+        record?.imagePath?.let { deleteImageFile(it) }
+    }
+
+    /**
+     * 启动时清理孤儿图片：meal_images 目录里不在任何记录 imagePath 上的文件都删掉。
+     * 覆盖编辑换图、异常退出、旧版本遗留等各种情况。
+     *
+     * @param imageDir 图片目录（通常是 filesDir/meal_images）
+     * @return 删除的文件数
+     */
+    suspend fun cleanupOrphanImages(imageDir: File): Int =
+        ImageCleaner.cleanup(imageDir, mealDao.allImagePaths())
+
+    private fun deleteImageFile(path: String) {
+        runCatching {
+            val file = File(path)
+            if (file.exists()) file.delete()
+        }
+    }
 
     suspend fun addWeight(weightKg: Double, recordedAt: Long = System.currentTimeMillis()) {
         weightDao.insert(WeightRecord(weightKg = weightKg, recordedAt = recordedAt))

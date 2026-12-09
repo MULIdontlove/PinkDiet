@@ -63,18 +63,19 @@ import java.util.Locale
 @Composable
 fun TodayScreen(
     state: AppState,
+    today: Long,
     onAddMeal: (MealType) -> Unit,
     onOpenHistory: () -> Unit = {}
 ) {
     val profile = state.profile
     val plan = remember(profile) { profile?.let { NutritionCalculator.calculate(it) } }
-    val today = DateUtils.startOfDay(System.currentTimeMillis())
     val todayMeals = remember(state.todayMeals) { state.todayMeals }
     val calories = todayMeals.sumOf { it.totalCalories }
     val protein = todayMeals.sumOf { it.totalProtein }
     val carbs = todayMeals.sumOf { it.totalCarbs }
     val fat = todayMeals.sumOf { it.totalFat }
-    val dateText = remember { DateUtils.fullDate(System.currentTimeMillis()) }
+    // 日期文案跟随 today 变化，跨零点后自动刷新
+    val dateText = remember(today) { DateUtils.fullDate(today) }
 
     Column(
         modifier = Modifier
